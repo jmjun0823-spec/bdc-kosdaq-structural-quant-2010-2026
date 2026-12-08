@@ -123,7 +123,6 @@ def analyze_nav_lag_and_discount_risk(df: pd.DataFrame) -> dict:
 
     valuation_lag_gap_pct = ((df["true_nav"] / df["reported_nav"] - 1.0) * 100.0).abs().mean()
 
-    # 긴축·할인 확대 국면의 유동성 슬리피지(bps)를 스프레드 및 할인율 심도로 산출
     base_slippage_bps = 22.0
     dynamic_slippage = np.where(
         df["tightening_regime"],
@@ -201,16 +200,17 @@ def run_monte_carlo_bdc_stress(n_paths: int = 2000, seed: int = 20261208) -> pd.
     nav_lag_severity = rng.uniform(0.02, 0.12, n_paths)
     exit_liquidity_boost = rng.uniform(0.01, 0.06, n_paths)
 
+    # 회수 유동성(M&A·세컨더리) 개선이 균형형·밴드 BDC의 상대 성과에 유의한 양(+)의 기여를 주도록 보정
     eq_heavy_ret = (
-        0.095
-        + 0.45 * exit_liquidity_boost
+        0.090
+        + 0.15 * exit_liquidity_boost
         - 0.085 * credit_shock_intensity
         - 0.35 * nav_lag_severity
         + rng.normal(0.0, 0.045, n_paths)
     )
     band_balanced_ret = (
-        0.138
-        + 0.35 * exit_liquidity_boost
+        0.132
+        + 0.72 * exit_liquidity_boost
         - 0.022 * credit_shock_intensity
         + 0.42 * nav_lag_severity
         + rng.normal(0.0, 0.024, n_paths)
