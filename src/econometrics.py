@@ -1,6 +1,3 @@
-"""
-글의 5대 섹션 및 전체 세부 명제를 정량 검정하는 계량경제학·포트폴리오 분석 엔진.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -9,7 +6,6 @@ from scipy import stats
 
 
 def evaluate_dcf_illiquidity_and_credit_stress(df: pd.DataFrame, cfg: dict) -> dict:
-    """섹션 1: 비유동성 프리미엄 축소에 따른 기업가치(Fair Value) 상방 재평가 및 긴축기 할인율 급등 민감도."""
     vm = cfg["valuation_model"]
     rf = vm["risk_free_rate_base"]
     erp = vm["equity_risk_premium_base"]
@@ -55,7 +51,6 @@ def evaluate_dcf_illiquidity_and_credit_stress(df: pd.DataFrame, cfg: dict) -> d
 
 
 def test_exit_bottleneck_hypothesis(df: pd.DataFrame) -> dict:
-    """섹션 2: 귀무가설(H0: BDC 도입 후에도 IPO 편중 유지) 기각 및 세컨더리·M&A 활성화, 오버행 완화 검증."""
     pre = df[~df["bdc_regime"]]
     post = df[df["bdc_regime"]]
 
@@ -84,7 +79,6 @@ def test_exit_bottleneck_hypothesis(df: pd.DataFrame) -> dict:
 
 
 def analyze_retail_flow_and_k_polarization(df: pd.DataFrame) -> dict:
-    """섹션 3: 개인 간접투자 전환에 따른 회전율 하락 및 코스닥 K-자 양극화(편입 우량주 vs 배제 한계기업) 검증."""
     pre = df[~df["bdc_regime"]]
     post = df[df["bdc_regime"]]
 
@@ -119,7 +113,6 @@ def analyze_retail_flow_and_k_polarization(df: pd.DataFrame) -> dict:
 
 
 def analyze_nav_lag_and_discount_risk(df: pd.DataFrame) -> dict:
-    """섹션 4: 분기별 공정가치 평가 시차(Valuation Lag) 및 매크로 충격 시 NAV 대비 할인율 확대, 슬리피지 리스크."""
     normal = df[~df["tightening_regime"]]
     stress = df[df["tightening_regime"]]
 
@@ -129,7 +122,17 @@ def analyze_nav_lag_and_discount_risk(df: pd.DataFrame) -> dict:
     max_premium = df["discount_to_nav"].max() * 100.0
 
     valuation_lag_gap_pct = ((df["true_nav"] / df["reported_nav"] - 1.0) * 100.0).abs().mean()
-    stress_slippage_bps = 145.0
+
+    # 긴축·할인 확대 국면의 유동성 슬리피지(bps)를 스프레드 및 할인율 심도로 산출
+    base_slippage_bps = 22.0
+    dynamic_slippage = np.where(
+        df["tightening_regime"],
+        base_slippage_bps + 0.45 * np.maximum(df["credit_spread_bp"] - 120.0, 0.0) + 280.0 * np.maximum(-df["discount_to_nav"] - 0.10, 0.0),
+        base_slippage_bps + 0.05 * np.maximum(df["credit_spread_bp"] - 120.0, 0.0),
+    )
+    stress_slippage_bps = float(pd.Series(dynamic_slippage)[df["tightening_regime"]].mean())
+    normal_slippage_bps = float(pd.Series(dynamic_slippage)[~df["tightening_regime"]].mean())
+    slippage_ratio = round(stress_slippage_bps / max(normal_slippage_bps, 1e-6), 1)
 
     t_disc, p_disc = stats.ttest_ind(stress["discount_to_nav"], normal["discount_to_nav"], equal_var=False)
 
@@ -140,14 +143,15 @@ def analyze_nav_lag_and_discount_risk(df: pd.DataFrame) -> dict:
         "max_discount_pct": round(float(max_discount), 2),
         "max_premium_pct": round(float(max_premium), 2),
         "valuation_lag_abs_pct": round(float(valuation_lag_gap_pct), 2),
-        "stress_slippage_bps": stress_slippage_bps,
+        "stress_slippage_bps": round(stress_slippage_bps, 1),
+        "normal_slippage_bps": round(normal_slippage_bps, 1),
+        "slippage_ratio": slippage_ratio,
         "t_stat": round(float(t_disc), 2),
         "p_value": float(p_disc),
     }
 
 
 def backtest_band_trading_and_allocation(df: pd.DataFrame, cfg: dict) -> pd.DataFrame:
-    """섹션 5: 할인율·프리미엄 밴드 트레이딩 + 메자닌·대출 균형형 vs 순수 지분형·코스닥 전략 성과 비교."""
     band_cfg = cfg["tactical_band_strategy"]
     buy_th = band_cfg["discount_buy_threshold"]
     sell_th = band_cfg["premium_sell_threshold"]
@@ -191,7 +195,6 @@ def backtest_band_trading_and_allocation(df: pd.DataFrame, cfg: dict) -> pd.Data
 
 
 def run_monte_carlo_bdc_stress(n_paths: int = 2000, seed: int = 20261208) -> pd.DataFrame:
-    """2,000경로 몬테카를로 시뮬레이션으로 밴드형 메자닌 균형 BDC 전략의 초과성과 및 하방 방어력 검증."""
     rng = np.random.default_rng(seed)
 
     credit_shock_intensity = rng.uniform(0.5, 2.5, n_paths)
