@@ -1,0 +1,25 @@
+study_metadata:
+  title: "기업성장집합투자기구(BDC) 도입과 비상장·코스닥 생태계의 구조적 지각변동 정량 검증"
+  blog_brand: "혜안 (Hyean Quantitative Research)"
+  start_date: "2010-01-04"
+  end_date: "2026-12-08"
+  random_seed: 20261208
+
+bdc_regulatory_rules:
+  min_venture_allocation_ratio: 0.60      # 자산총액의 60% 이상 비상장·코넥스·코스닥 소형·메자닌 의무투자
+  closed_end_maturity_years: 5          # 환매금지형(폐쇄형) 최소 존속기간
+  nav_appraisal_frequency_days: 63        # 분기(63영업일) 공정가치 평가 시차(Valuation Lag)
+
+valuation_model:
+  risk_free_rate_base: 0.032
+  equity_risk_premium_base: 0.055
+  illiquidity_premium_pre_bdc: 0.048      # 기존 사모 VC/PEF 비유동성 프리미엄 (4.8%p)
+  illiquidity_premium_post_bdc: 0.021     # BDC 상장 유동성 부여 후 비유동성 프리미엄 (2.1%p)
+  cash_flow_growth_rate: 0.085
+  base_fcf_krw_bn: 10.0
+
+tactical_band_strategy:
+  premium_sell_threshold: 0.12            # NAV 대비 +12% 이상 과도한 할증(Premium) 시 차익실현/축소
+  discount_buy_threshold: -0.18           # NAV 대비 -18% 이하 역사적 하단 할인율(Discount) 진입 시 분할매수
+  rebalance_window_days: 21
+  monte_carlo_paths: 2000
