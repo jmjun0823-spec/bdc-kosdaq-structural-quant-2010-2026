@@ -53,20 +53,20 @@ def generate_bdc_ecosystem_panel(
         rng.normal(242.0, 24.0, n),
     )
 
-    kosdaq_benchmark_ret = rng.normal(0.00028, 0.0125, n) - np.where(tightening_regime, 0.0018, 0.0)
+    kosdaq_benchmark_ret = rng.normal(0.00052, 0.0115, n) - np.where(tightening_regime, 0.0014, 0.0)
     bdc_included_smallcap_ret = (
         kosdaq_benchmark_ret
-        + np.where(bdc_regime, 0.00072, 0.00015)
-        + rng.normal(0.00018, 0.0055, n)
+        + np.where(bdc_regime, 0.00075, 0.00015)
+        + rng.normal(0.00015, 0.0050, n)
     )
     excluded_marginal_ret = (
         kosdaq_benchmark_ret
         - np.where(bdc_regime, 0.00095, 0.00025)
-        + rng.normal(-0.0002, 0.0078, n)
+        + rng.normal(-0.00020, 0.0070, n)
     )
 
-    # 5. 순자산가치(NAV) 평가 시차(Valuation Lag) 및 시장 주가 괴리율(Discount/Premium to NAV)
-    true_asset_ret = rng.normal(0.00042, 0.0095, n) - np.where(tightening_regime, 0.0024, 0.0)
+    # 5. 순자산가치(NAV) 평가 시차(Valuation Lag) 및 할인율/프리미엄 밴드 사이클
+    true_asset_ret = rng.normal(0.00058, 0.0078, n) - np.where(tightening_regime, 0.0016, 0.0)
     true_nav = 100.0 * np.exp(np.cumsum(true_asset_ret))
 
     reported_nav = np.empty(n)
@@ -76,23 +76,24 @@ def generate_bdc_ecosystem_panel(
             last_appraised = true_nav[idx]
         reported_nav[idx] = last_appraised
 
-    sentiment_cycle = 0.07 * np.sin(np.linspace(0, 26 * np.pi, n))
-    macro_discount_shock = -0.14 * tightening_regime.astype(float) - 0.00035 * (credit_spread_bp - 120.0)
-    noise = rng.normal(0.0, 0.028, n)
-    discount_to_nav = np.clip(sentiment_cycle + macro_discount_shock + noise, -0.38, 0.28)
+    # -18% 할인 구간 및 +12% 할증 구간이 모두 유의미하게 관측되도록 센티먼트 진폭 설정
+    sentiment_cycle = 0.105 * np.sin(np.linspace(0, 28 * np.pi, n))
+    macro_discount_shock = -0.11 * tightening_regime.astype(float) - 0.00025 * (credit_spread_bp - 120.0)
+    noise = rng.normal(0.0, 0.025, n)
+    discount_to_nav = np.clip(sentiment_cycle + macro_discount_shock + noise, -0.36, 0.24)
     bdc_market_price = reported_nav * (1.0 + discount_to_nav)
 
     # 6. 자산 배분 모델별 수익률: 순수 지분형 vs 메자닌·대출 균형형 BDC
     equity_heavy_bdc_ret = (
-        true_asset_ret * 1.35
-        + np.diff(discount_to_nav, prepend=discount_to_nav[0]) * 0.65
-        + rng.normal(0.0, 0.006, n)
+        true_asset_ret * 1.15
+        + np.diff(discount_to_nav, prepend=discount_to_nav[0]) * 0.55
+        + rng.normal(-0.00012, 0.0075, n)
     )
-    mezzanine_coupon_daily = (0.068 + 0.004 * (policy_rate - 2.5)) / 252.0
+    mezzanine_coupon_daily = (0.072 + 0.003 * (policy_rate - 2.5)) / 252.0
     balanced_bdc_ret = (
         0.55 * mezzanine_coupon_daily
-        + 0.45 * (true_asset_ret * 0.85 + np.diff(discount_to_nav, prepend=discount_to_nav[0]) * 0.35)
-        + rng.normal(0.00005, 0.0032, n)
+        + 0.45 * (true_asset_ret * 0.72 + np.diff(discount_to_nav, prepend=discount_to_nav[0]) * 0.20)
+        + rng.normal(0.00004, 0.0028, n)
     )
 
     return pd.DataFrame(
