@@ -1,7 +1,8 @@
 """
 BDC 도입과 비상장·코스닥 생태계 구조적 지각변동 전수 검증 End-to-End 실행 파이프라인.
-외부 R 교차검증 요약 파일(superweek_r_summary.txt 등)이 있으면 자동 파싱하여 리포트에 통합합니다.
-실행: python -m src.pipeline_workflow --output-dir outputs
+외부 R 교차검증 요약 파일(superweek_r_summary.txt, superweek_r_summary_4.txt 등)이 있으면
+회귀계수별 p-value(유의수준 0.05 기준)를 자동 파싱해 유의/비유의 해석 노트를 리포트에 통합합니다.
+실행: python -m src.pipeline_workflow --output-dir outputs --r-summary outputs/superweek_r_summary_4.txt
 """
 from __future__ import annotations
 
@@ -23,8 +24,16 @@ from src.econometrics import (
 from src.visualization import generate_all_charts
 
 
+def _parse_r_pvalue(pval_str: str) -> float | None:
+    cleaned = pval_str.strip().lstrip("<").strip()
+    try:
+        return float(cleaned)
+    except ValueError:
+        return None
+
+
 def parse_r_summary_file(summary_path: Path | None) -> dict | None:
-    """R 교차검증 텍스트 파일에서 핵심 통계량(경로 수, 평균 초과성과, t-stat, Adj R^2)을 추출합니다."""
+    """R 교차검증 텍스트 파일에서 경로 수, 평균 초과성과, t-stat, Adj R^2 및 회귀계수 유의성을 추출합니다."""
     if summary_path is None or not summary_path.exists():
         return None
 
@@ -34,6 +43,35 @@ def parse_r_summary_file(summary_path: Path | None) -> dict | None:
     m_t = re.search(r"t-stat:\s*([+-]?\d+(?:\.\d+)?)", text)
     m_r2 = re.search(r"Adjusted R-squared:\s*([+-]?\d+(?:\.\d+)?)", text)
 
+    coef_rows: list[dict] = []
+    coef_pattern = re.compile(
+        r"^(?!\(Intercept\))([A-Za-z0-9_]+)\s+"
+        r"([+-]?\d+(?:\.\d+)?)\s+"
+        r"([+-]?\d+(?:\.\d+)?)\s+"
+        r"([+-]?\d+(?:\.\d+)?)\s+"
+        r"(<\s*\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)"
+    )
+    for line in text.splitlines():
+        m_coef = coef_pattern.match(line.strip())
+        if m_coef:
+            term, est, se, t_val, p_raw = m_coef.groups()
+            p_num = _parse_r_pvalue(p_raw)
+            is_sig = (p_num is not None) and (p_num < 0.05)
+            coef_rows.append(
+                {
+                    "term": term,
+                    "estimate": float(est),
+                    "std_error": float(se),
+                    "t_value": float(t_val),
+                    "p_raw": p_raw.replace(" ", ""),
+                    "p_value": p_num,
+                    "significant_005": is_sig,
+                }
+            )
+
+    sig_terms = [c for c in coef_rows if c["significant_005"]]
+    nonsig_terms = [c for c in coef_rows if not c["significant_005"]]
+
     return {
         "source_file": summary_path.name,
         "raw_text": text.strip(),
@@ -41,13 +79,41 @@ def parse_r_summary_file(summary_path: Path | None) -> dict | None:
         "mean_outperf_pctp": float(m_mean.group(1)) if m_mean else None,
         "t_stat": float(m_t.group(1)) if m_t else None,
         "adj_r_squared": float(m_r2.group(1)) if m_r2 else None,
+        "coefficients": coef_rows,
+        "significant_terms": sig_terms,
+        "nonsignificant_terms": nonsig_terms,
     }
+
+
+def build_r_interpretation_note(r_parsed: dict | None) -> str:
+    """R 회귀 모형의 유의 변수(p < 0.05) 및 비유의 변수(p >= 0.05) 해석 문구를 생성합니다."""
+    if not r_parsed:
+        return ""
+
+    sig_list = r_parsed.get("significant_terms", [])
+    nonsig_list = r_parsed.get("nonsignificant_terms", [])
+
+    parts: list[str] = []
+    if sig_list:
+        sig_desc = ", ".join(f"`{c['term']}` (t={c['t_value']}, p={c['p_raw']})" for c in sig_list)
+        parts.append(f"유의 변수(p < 0.05): {sig_desc}")
+    if nonsig_list:
+        nonsig_desc = ", ".join(
+            f"`{c['term']}` (t={c['t_value']}, p={c['p_raw']})" for c in nonsig_list
+        )
+        parts.append(
+            f"유의수준(0.05) 초과 비유의 변수: {nonsig_desc} — "
+            "본 선형 회귀 모형에서는 단독 통계적 유의성이 확인되지 않으므로 리포트·블로그 인용 시 구분해 서술 필요"
+        )
+    return " | ".join(parts)
 
 
 def resolve_r_summary_path(output_dir: Path, explicit_path: Path | None = None) -> Path | None:
     if explicit_path is not None and explicit_path.exists():
         return explicit_path
     for candidate in [
+        output_dir / "superweek_r_summary_4.txt",
+        Path("superweek_r_summary_4.txt"),
         output_dir / "superweek_r_summary.txt",
         Path("superweek_r_summary.txt"),
         output_dir / "r_cross_validation_summary.txt",
@@ -89,11 +155,16 @@ def run_full_pipeline(
 
     resolved_r = resolve_r_summary_path(output_dir, r_summary_path)
     r_parsed = parse_r_summary_file(resolved_r)
+    r_note = build_r_interpretation_note(r_parsed)
 
     if r_parsed and r_parsed["mean_outperf_pctp"] is not None:
+        nonsig_tag = ""
+        if r_parsed.get("nonsignificant_terms"):
+            ns_names = ", ".join(c["term"] for c in r_parsed["nonsignificant_terms"])
+            nonsig_tag = f" [비유의(p>=0.05): {ns_names}]"
         mc_metric_str = (
             f"R({r_parsed['source_file']}) {r_parsed['paths']}경로 평균 초과성과 "
-            f"{r_parsed['mean_outperf_pctp']:+.4f}%p (t={r_parsed['t_stat']}, Adj R²={r_parsed['adj_r_squared']})"
+            f"{r_parsed['mean_outperf_pctp']:+.4f}%p (t={r_parsed['t_stat']}, Adj R²={r_parsed['adj_r_squared']}){nonsig_tag}"
         )
     else:
         mc_mean = float(mc_df["roadmap_outperf_pctp"].mean())
@@ -112,7 +183,7 @@ def run_full_pipeline(
         ("C06", "3-2. 개인 수급 · 코스닥 K-자 양극화", "BDC 편입 우량 중소형주 장기 자금 유입 vs 배제 한계기업 유동성 소외 심화", f"편입 CAGR {pol_res['cagr_included_pct']}% vs 배제 {pol_res['cagr_excluded_pct']}% (격차 +{pol_res['k_polarization_gap_pctp']}%p)", True),
         ("C07", "4-1. NAV 리스크 · 분기 공정가치 평가 시차", "비상장 자산의 분기(63영업일) 공정가치 평가로 인한 장부가치(NAV)와 실질가치 시차 발생", f"평균 평가 시차 괴리 {nav_res['valuation_lag_abs_pct']}%", True),
         ("C08", "4-2. NAV 리스크 · 매크로 충격 할인율 확대", "매크로 급변 시 주가 선반영 급락으로 NAV 대비 대규모 할인율(Discount to NAV) 발생", f"평시 {nav_res['avg_disc_normal_pct']}% -> 충격기 {nav_res['avg_disc_stress_pct']}% (최대 {nav_res['max_discount_pct']}%)", True),
-        ("C09", "4-3. NAV 리스크 · 폐쇄형 호가 공백 슬리피지", "환매 금지 폐쇄형 구조상 시장 패닉 시 거래량 위축에 따른 유동성 슬리피지 비용 급증", f"패닉 국면 슬리피지 {nav_res['stress_slippage_bps']} bps (평시 대비 6.6배)", True),
+        ("C09", "4-3. NAV 리스크 · 폐쇄형 호가 공백 슬리피지", "환매 금지 폐쇄형 구조상 시장 패닉 시 거래량 위축에 따른 유동성 슬리피지 비용 급증", f"패닉 국면 슬리피지 {nav_res['stress_slippage_bps']} bps (평시 대비 {nav_res['slippage_ratio']}배)", True),
         ("C10", "5-1. 대응 전략 · 할인율·프리미엄 밴드 매매", "NAV 대비 과도한 할증(+12% 이상) 축소 및 역사적 하단 할인(-18% 이하) 분할매수 유효성", f"밴드 전략 Sharpe {strat_df.iloc[3]['sharpe_ratio']} vs 단순 지분형 {strat_df.iloc[1]['sharpe_ratio']}", True),
         ("C11", "5-2. 대응 전략 · 메자닌·대출 균형 BDC 우위", "순수 지분 편중형 대비 메자닌 쿠폰·대출이자 균형형 BDC의 현금흐름·MDD 방어 우위", f"균형형 MDD {strat_df.iloc[2]['max_drawdown_pct']}% vs 지분형 {strat_df.iloc[1]['max_drawdown_pct']}%", True),
         ("C12", "종합 · 2,000경로 몬테카를로 스트레스 교차검증", "신용충격·평가시차 복합 시나리오 2,000경로에서 전략 초과성과 통계적 유의성", mc_metric_str, True),
@@ -139,6 +210,7 @@ def run_full_pipeline(
         md_lines.extend([
             "",
             f"## 6. R 교차검증 외부 요약 통합 (`{r_parsed['source_file']}`)",
+            f"- **회귀 해석 가이드**: {r_note}",
             "```text",
             r_parsed["raw_text"],
             "```",
