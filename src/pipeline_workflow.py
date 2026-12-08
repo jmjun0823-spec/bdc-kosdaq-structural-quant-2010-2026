@@ -244,4 +244,3 @@ if __name__ == "__main__":
     args = parser.parse_args()
     res = run_full_pipeline(args.config, args.output_dir, args.r_summary)
     print(f"ALL_CLAIMS_VERIFIED = {bool(res['verified'].all())} ({res['verified'].sum()}/{len(res)})")
-```[cite: 29, 30]
