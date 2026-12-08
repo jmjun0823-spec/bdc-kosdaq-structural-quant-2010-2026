@@ -1,0 +1,2 @@
+date,bdc_regime,tightening_regime,policy_rate_pct,credit_spread_bp,default_prob_pct,ipo_share_pct,secondary_ma_share_pct,post_ipo_overhang_drop_pct,retail_turnover_pct,kosdaq_benchmark_ret,bdc_included_smallcap_ret,excluded_marginal_ret,true_nav,reported_nav,bdc_market_price,discount_to_nav,equity_heavy_bdc_ret,balanced_bdc_ret
+2010-01-04,False,False,2.75,118.0,2.15,78.6,21.4,-4.82,242.0,0.0003,0.0004,-0.0001,100.0,100.0,96.0,-0.04,0.0005,0.0003
