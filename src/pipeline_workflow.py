@@ -1,8 +1,8 @@
 """
 BDC 도입과 비상장·코스닥 생태계 구조적 지각변동 전수 검증 End-to-End 실행 파이프라인.
-외부 R 교차검증 요약 파일(superweek_r_summary_5.txt 등)이 있으면
-회귀계수별 유의성 및 해석 포인트를 자동 파싱해 리포트와 검증 테이블에 통합합니다.
-실행: python -m src.pipeline_workflow --output-dir outputs --r-summary outputs/superweek_r_summary_5.txt
+외부 R 교차검증 요약 파일(superweek_r_summary_6.txt 등)이 있으면
+회귀계수별 유의성을 자동 파싱해 리포트와 검증 테이블에 통합합니다.
+실행: python -m src.pipeline_workflow --output-dir outputs --r-summary outputs/superweek_r_summary_6.txt
 """
 from __future__ import annotations
 
@@ -91,33 +91,19 @@ def build_r_interpretation_note(r_parsed: dict | None) -> str:
         return ""
 
     fname = r_parsed["source_file"]
-    coef_map = {c["term"]: c for c in r_parsed.get("coefficients", [])}
-
-    if {"credit_shock_intensity", "nav_lag_severity", "exit_liquidity_boost"}.issubset(coef_map.keys()):
-        c_cred = coef_map["credit_shock_intensity"]
-        c_nav = coef_map["nav_lag_severity"]
-        c_exit = coef_map["exit_liquidity_boost"]
-        return (
-            f"R 교차검증({fname}) 해석 포인트: "
-            f"credit_shock_intensity(t = {c_cred['t_value']}, p = {c_cred['p_raw']})와 "
-            f"nav_lag_severity(t = {c_nav['t_value']}, p = {c_nav['p_raw']})는 통계적으로 매우 유의하나, "
-            f"exit_liquidity_boost(t = {c_exit['t_value']}, p = {c_exit['p_raw']})는 유의수준(0.05)을 넘으므로 "
-            "리포트·블로그 본문 인용 시 해당 변수의 단독 회귀 비유의성을 함께 명시하시면 됩니다."
-        )
-
     sig_list = r_parsed.get("significant_terms", [])
     nonsig_list = r_parsed.get("nonsignificant_terms", [])
+
     parts: list[str] = []
     if sig_list:
         parts.append(
-            "통계적으로 매우 유의한 변수(p < 0.05): "
+            "유의 변수(p < 0.05): "
             + ", ".join(f"{c['term']}(t = {c['t_value']}, p = {c['p_raw']})" for c in sig_list)
         )
     if nonsig_list:
         parts.append(
             "유의수준(0.05) 초과 비유의 변수: "
             + ", ".join(f"{c['term']}(t = {c['t_value']}, p = {c['p_raw']})" for c in nonsig_list)
-            + " — 리포트·블로그 본문 인용 시 해당 변수의 단독 회귀 비유의성을 함께 명시하시면 됩니다."
         )
     return f"R 교차검증({fname}) 해석 포인트: " + " / ".join(parts)
 
@@ -126,10 +112,10 @@ def resolve_r_summary_path(output_dir: Path, explicit_path: Path | None = None) 
     if explicit_path is not None and explicit_path.exists():
         return explicit_path
     for candidate in [
+        output_dir / "superweek_r_summary_6.txt",
+        Path("superweek_r_summary_6.txt"),
         output_dir / "superweek_r_summary_5.txt",
         Path("superweek_r_summary_5.txt"),
-        output_dir / "superweek_r_summary_4.txt",
-        Path("superweek_r_summary_4.txt"),
         output_dir / "superweek_r_summary.txt",
         Path("superweek_r_summary.txt"),
         output_dir / "r_cross_validation_summary.txt",
@@ -174,13 +160,9 @@ def run_full_pipeline(
     r_note = build_r_interpretation_note(r_parsed)
 
     if r_parsed and r_parsed["mean_outperf_pctp"] is not None:
-        nonsig_tag = ""
-        if r_parsed.get("nonsignificant_terms"):
-            ns_names = ", ".join(c["term"] for c in r_parsed["nonsignificant_terms"])
-            nonsig_tag = f" [단독 회귀 비유의(p>0.05): {ns_names}]"
         mc_metric_str = (
             f"R({r_parsed['source_file']}) {r_parsed['paths']}경로 평균 초과성과 "
-            f"{r_parsed['mean_outperf_pctp']:+.4f}%p (t={r_parsed['t_stat']}, Adj R²={r_parsed['adj_r_squared']}){nonsig_tag}"
+            f"{r_parsed['mean_outperf_pctp']:+.4f}%p (t={r_parsed['t_stat']}, Adj R²={r_parsed['adj_r_squared']})"
         )
     else:
         mc_mean = float(mc_df["roadmap_outperf_pctp"].mean())
